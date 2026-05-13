@@ -7,8 +7,10 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:ital,wght@0,400;0,500;0,600;1,400;1,500&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
 
 <style>
   :root {
@@ -367,6 +369,20 @@
     text-shadow: 0 2px 12px rgba(0,0,0,0.8);
   }
 
+  /* Cluster bubble */
+  .fs-cluster {
+    width: 48px; height: 48px;
+    background: rgba(232,92,24,0.18);
+    border: 2px solid var(--orange);
+    box-shadow: 0 0 0 4px rgba(232,92,24,0.08), 0 6px 16px rgba(0,0,0,0.5);
+    display: grid; place-items: center;
+    font-family: 'JetBrains Mono', monospace;
+    font-weight: 600; font-size: 14px; color: #fff;
+    transform: translate(-50%,-50%);
+    border-radius: 0;
+  }
+  .leaflet-marker-icon.fs-cluster-wrap { background: transparent; border: none; }
+
   /* Loader */
   .loader {
     position: absolute; inset: 0;
@@ -444,7 +460,212 @@
   </div>
 </div>
 
-<script src="data.js"></script>
+<script>
+// Ford Storage warehouse data — coordinates approximated from public address geocoding.
+// Distances to interstates/rail/airports are straight-line approximations for display.
+
+window.FS_LOCATIONS = [
+  // ── Omaha metro ─────────────────────────────────────────────
+  {
+    id: 'sunburst',
+    address: '15902 Sunburst Drive',
+    city: 'Gretna', state: 'NE', zip: '68028',
+    metro: 'omaha',
+    lat: 41.1305, lng: -96.2230,
+    label: 'Infinity Industrial · Building 3',
+    note: 'PAHC Distribution Center · Phibro Animal Health',
+    nearby: {
+      interstates: [{name: 'I-80', miles: 1.2}, {name: 'Hwy 370', miles: 0.8}],
+      rail: [{name: 'BNSF Lincoln Sub', miles: 6.5}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 22}, {name: 'Lincoln (LNK)', miles: 47}],
+      neighbors: [{name: 'Phibro Animal Health', type: 'Tenant'}, {name: 'Werner Enterprises HQ', miles: 4}, {name: 'Amazon OMA2', miles: 3}],
+    },
+  },
+  {
+    id: 's136',
+    address: '10364 South 136th Street',
+    city: 'Omaha', state: 'NE', zip: '68138',
+    metro: 'omaha',
+    lat: 41.2050, lng: -96.1505,
+    nearby: {
+      interstates: [{name: 'I-80', miles: 0.8}, {name: 'Hwy 50', miles: 1.1}],
+      rail: [{name: 'BNSF Omaha Sub', miles: 4.2}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 14}, {name: 'Millard Airport', miles: 2.5}],
+      neighbors: [{name: 'Sapp Bros Travel Center', miles: 0.6}, {name: 'Werner Enterprises', miles: 0.9}],
+    },
+  },
+  {
+    id: 'fplaza',
+    address: '12500 F Plaza, Suite 290',
+    city: 'Omaha', state: 'NE', zip: '68137',
+    metro: 'omaha',
+    lat: 41.2245, lng: -96.1213,
+    nearby: {
+      interstates: [{name: 'I-80', miles: 0.4}, {name: 'I-680', miles: 6.0}],
+      rail: [{name: 'BNSF Omaha Sub', miles: 3.8}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 13}],
+      neighbors: [{name: 'Oriental Trading', miles: 0.5}, {name: 'PayPal', miles: 1.2}],
+    },
+  },
+  {
+    id: 'goldcoast',
+    address: '14910 Gold Coast Road',
+    city: 'Papillion', state: 'NE', zip: '68138',
+    metro: 'omaha',
+    lat: 41.1798, lng: -96.1785,
+    nearby: {
+      interstates: [{name: 'I-80', miles: 2.0}, {name: 'Hwy 370', miles: 1.4}],
+      rail: [{name: 'BNSF Lincoln Sub', miles: 3.5}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 18}],
+      neighbors: [{name: 'Google Data Center', miles: 1.8}, {name: 'Facebook Data Center', miles: 2.4}],
+    },
+  },
+  {
+    id: 'centennial-11810',
+    address: '11810 Centennial Road',
+    city: 'La Vista', state: 'NE', zip: '68128',
+    metro: 'omaha',
+    lat: 41.1820, lng: -96.1010, // 11810
+    nearby: {
+      interstates: [{name: 'I-80', miles: 1.1}, {name: 'Hwy 370', miles: 1.6}],
+      rail: [{name: 'BNSF Omaha Sub', miles: 2.4}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 16}],
+      neighbors: [{name: 'Cabela\u2019s Distribution', miles: 0.4}, {name: 'Hayneedle', miles: 0.7}],
+    },
+  },
+  {
+    id: 'centennial-11906',
+    address: '11906 Centennial Road',
+    city: 'La Vista', state: 'NE', zip: '68128',
+    metro: 'omaha',
+    lat: 41.1812, lng: -96.0985, // 11906 (offset to separate)
+    nearby: {
+      interstates: [{name: 'I-80', miles: 1.1}, {name: 'Hwy 370', miles: 1.6}],
+      rail: [{name: 'BNSF Omaha Sub', miles: 2.4}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 16}],
+      neighbors: [{name: 'Cabela\u2019s Distribution', miles: 0.4}],
+    },
+  },
+  {
+    id: 'centennial-11940',
+    address: '11940 Centennial Road',
+    city: 'La Vista', state: 'NE', zip: '68128',
+    metro: 'omaha',
+    lat: 41.1838, lng: -96.0962, // 11940 (offset to separate)
+    nearby: {
+      interstates: [{name: 'I-80', miles: 1.1}, {name: 'Hwy 370', miles: 1.6}],
+      rail: [{name: 'BNSF Omaha Sub', miles: 2.4}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 16}],
+      neighbors: [{name: 'Cabela\u2019s Distribution', miles: 0.4}],
+    },
+  },
+  {
+    id: 'n109',
+    address: '9575 N 109th Avenue',
+    city: 'Omaha', state: 'NE', zip: '68142',
+    metro: 'omaha',
+    lat: 41.3528, lng: -96.0725,
+    nearby: {
+      interstates: [{name: 'I-680', miles: 1.6}, {name: 'Hwy 36', miles: 0.5}],
+      rail: [{name: 'UP Falls City Sub', miles: 5.0}],
+      airports: [{name: 'Eppley Airfield (OMA)', miles: 12}],
+      neighbors: [{name: 'Valmont Industries', miles: 1.5}, {name: 'Scoular HQ region', miles: 8}],
+    },
+  },
+
+  // ── Kansas City metro (Edwardsville, KS) ─────────────────────
+  {
+    id: 'woodend',
+    address: '9601 Woodend Road',
+    city: 'Edwardsville', state: 'KS', zip: '66111',
+    metro: 'kc',
+    lat: 39.0758, lng: -94.8200,
+    nearby: {
+      interstates: [{name: 'I-435', miles: 1.4}, {name: 'I-70', miles: 1.8}],
+      rail: [{name: 'BNSF Argentine Yard', miles: 2.6}, {name: 'KC Intermodal', miles: 3.1}],
+      airports: [{name: 'KCI (MCI)', miles: 18}, {name: 'Charles B. Wheeler Downtown', miles: 11}],
+      neighbors: [{name: 'BNSF Logistics Park', miles: 2.6}, {name: 'GM Fairfax Plant', miles: 8}],
+    },
+  },
+
+  // ── Kansas City metro (Independence, MO) ─────────────────────
+  {
+    id: 'geo-1550',
+    address: '1550 W Geospace Drive',
+    city: 'Independence', state: 'MO', zip: '64056',
+    metro: 'kc',
+    lat: 39.1318, lng: -94.4155, // 1550 Geospace
+    nearby: {
+      interstates: [{name: 'I-70', miles: 0.9}, {name: 'I-470', miles: 4.5}],
+      rail: [{name: 'KCS / Norfolk Southern', miles: 2.0}],
+      airports: [{name: 'KCI (MCI)', miles: 22}, {name: 'Lee\u2019s Summit Muni', miles: 12}],
+      neighbors: [{name: 'CenterPoint Intermodal', miles: 1.0}, {name: 'Unilever DC', miles: 1.4}],
+    },
+  },
+  {
+    id: 'geo-3301',
+    address: '3301 W Geospace Drive',
+    city: 'Independence', state: 'MO', zip: '64056',
+    metro: 'kc',
+    lat: 39.1295, lng: -94.4245, // 3301 Geospace
+    nearby: {
+      interstates: [{name: 'I-70', miles: 0.9}, {name: 'I-470', miles: 4.5}],
+      rail: [{name: 'KCS / Norfolk Southern', miles: 2.0}],
+      airports: [{name: 'KCI (MCI)', miles: 22}, {name: 'Lee\u2019s Summit Muni', miles: 12}],
+      neighbors: [{name: 'CenterPoint Intermodal', miles: 1.0}],
+    },
+  },
+];
+
+// Major interstates as polylines (approximate, just enough for visual context).
+window.FS_INTERSTATES = [
+  { name: 'I-80', color: '#E85C18',
+    coords: [[41.27,-96.45],[41.20,-96.20],[41.18,-96.05],[41.22,-95.92],[41.25,-95.82]] },
+  { name: 'I-680', color: '#E85C18',
+    coords: [[41.36,-96.07],[41.32,-96.10],[41.27,-96.16],[41.21,-96.18]] },
+  { name: 'I-29', color: '#E85C18',
+    coords: [[41.45,-95.90],[41.30,-95.91],[41.20,-95.93],[41.05,-95.86]] },
+  { name: 'I-70', color: '#E85C18',
+    coords: [[39.10,-95.10],[39.07,-94.85],[39.11,-94.50],[39.13,-94.40],[39.10,-94.30]] },
+  { name: 'I-435', color: '#E85C18',
+    coords: [[39.20,-94.83],[39.08,-94.83],[38.97,-94.78],[38.94,-94.55],[39.09,-94.39],[39.20,-94.45]] },
+  { name: 'I-470', color: '#E85C18',
+    coords: [[39.13,-94.42],[39.04,-94.40],[38.98,-94.41]] },
+];
+
+// Railways (approximate).
+window.FS_RAIL = [
+  { name: 'BNSF Lincoln Sub',  coords: [[41.15,-96.50],[41.13,-96.30],[41.12,-96.15],[41.18,-96.05],[41.25,-95.95]] },
+  { name: 'UP Falls City Sub', coords: [[41.40,-96.10],[41.30,-96.05],[41.20,-95.95],[41.10,-95.90]] },
+  { name: 'BNSF Argentine Yard', coords: [[39.10,-94.95],[39.08,-94.83],[39.07,-94.65],[39.10,-94.55]] },
+  { name: 'KCS Mainline', coords: [[39.20,-94.55],[39.13,-94.45],[39.10,-94.30]] },
+];
+
+// Airports.
+window.FS_AIRPORTS = [
+  { name: 'Eppley Airfield (OMA)', code: 'OMA', lat: 41.3032, lng: -95.8940 },
+  { name: 'Lincoln Airport (LNK)', code: 'LNK', lat: 40.8510, lng: -96.7592 },
+  { name: 'Kansas City Intl (MCI)', code: 'MCI', lat: 39.2976, lng: -94.7139 },
+  { name: 'Charles B. Wheeler Downtown', code: 'MKC', lat: 39.1234, lng: -94.5928 },
+  { name: 'Lee\u2019s Summit Muni', code: 'LXT', lat: 38.9596, lng: -94.3713 },
+];
+
+// Notable neighbor businesses to label on the map.
+window.FS_NEIGHBORS = [
+  { name: 'Phibro Animal Health', lat: 41.1303, lng: -96.2230, metro: 'omaha' },
+  { name: 'Werner Enterprises', lat: 41.1985, lng: -96.1430, metro: 'omaha' },
+  { name: 'Google Data Center', lat: 41.1862, lng: -96.1900, metro: 'omaha' },
+  { name: 'Meta Data Center', lat: 41.1880, lng: -96.1980, metro: 'omaha' },
+  { name: 'Cabela\u2019s Distribution', lat: 41.1830, lng: -96.0950, metro: 'omaha' },
+  { name: 'Amazon OMA2', lat: 41.1518, lng: -96.1932, metro: 'omaha' },
+  { name: 'Oriental Trading', lat: 41.2240, lng: -96.1280, metro: 'omaha' },
+  { name: 'BNSF Logistics Park', lat: 39.0680, lng: -94.7920, metro: 'kc' },
+  { name: 'GM Fairfax Plant', lat: 39.1370, lng: -94.7100, metro: 'kc' },
+  { name: 'CenterPoint Intermodal', lat: 39.1280, lng: -94.4070, metro: 'kc' },
+  { name: 'Unilever DC', lat: 39.1340, lng: -94.4030, metro: 'kc' },
+];
+
+</script>
 <script>
 (function(){
   // ── Build map ─────────────────────────────────────────────
@@ -541,7 +762,20 @@
     }).addTo(layers.drivetime);
   });
 
-  // ── Ford Storage pins ────────────────────────────────────
+  // ── Ford Storage pins (clustered) ───────────────────────
+  const fsCluster = L.markerClusterGroup({
+    showCoverageOnHover: false,
+    spiderfyOnMaxZoom: true,
+    spiderfyDistanceMultiplier: 1.8,
+    maxClusterRadius: 38,
+    iconCreateFunction: (cluster) => L.divIcon({
+      html: `<div class="fs-cluster">${cluster.getChildCount()}</div>`,
+      className: 'fs-cluster-wrap',
+      iconSize: [48, 48],
+    }),
+  });
+  layers.fs.addLayer(fsCluster);
+
   const fsMarkers = {};
   FS_LOCATIONS.forEach((loc, i) => {
     const idx = String(i + 1).padStart(2, '0');
@@ -549,7 +783,8 @@
     const marker = L.marker([loc.lat, loc.lng], {
       icon: L.divIcon({ className: '', html, iconSize: [36,36] }),
       zIndexOffset: 1000,
-    }).addTo(layers.fs);
+    });
+    fsCluster.addLayer(marker);
 
     const tip = buildPopoverHTML(loc, idx);
     marker.bindTooltip(tip, {
@@ -622,13 +857,16 @@
     document.querySelectorAll('.loc-item').forEach(el => {
       el.classList.toggle('active', el.dataset.id === id);
     });
-    document.querySelectorAll('.fs-pin').forEach(el => {
-      el.classList.toggle('active', el.dataset.id === id);
-    });
     const loc = FS_LOCATIONS.find(l => l.id === id);
     if (!loc) return;
-    map.flyTo([loc.lat, loc.lng], 12, { duration: 1.0 });
-    setTimeout(() => fsMarkers[id].openTooltip(), 1100);
+    const marker = fsMarkers[id];
+    fsCluster.zoomToShowLayer(marker, () => {
+      map.flyTo([loc.lat, loc.lng], Math.max(map.getZoom(), 14), { duration: 0.8 });
+      setTimeout(() => marker.openTooltip(), 850);
+      document.querySelectorAll('.fs-pin').forEach(el => {
+        el.classList.toggle('active', el.dataset.id === id);
+      });
+    });
   }
 
   // ── Layer toggles ────────────────────────────────────────
@@ -647,6 +885,8 @@
     map.fitBounds(L.latLngBounds(all).pad(0.35), { animate: false });
     document.getElementById('loader').classList.add('hide');
   }, 200);
+  // safety: hide loader after 3s no matter what
+  setTimeout(() => document.getElementById('loader').classList.add('hide'), 3000);
 
 })();
 </script>
